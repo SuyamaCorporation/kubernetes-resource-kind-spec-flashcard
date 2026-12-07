@@ -1,0 +1,697 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kubernetes リソース Kind・Spec フラッシュカード</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { background: #0f172a; }
+  .card-scene { perspective: 1000px; width: 100%; max-width: 580px; height: 340px; cursor: pointer; }
+  .card-wrap { width: 100%; height: 100%; position: relative; transform-style: preserve-3d; transition: transform 0.5s cubic-bezier(0.4,0,0.2,1); }
+  .card-wrap.flipped { transform: rotateY(180deg); }
+  .card-face { position: absolute; inset: 0; backface-visibility: hidden; border-radius: 1rem; display: flex; flex-direction: column; }
+  .card-back { transform: rotateY(180deg); }
+  .kbd { background: #1e293b; border: 1px solid #334155; border-radius: 4px; padding: 1px 5px; font-family: monospace; font-size: 0.75rem; }
+  pre { white-space: pre-wrap; word-break: break-all; }
+</style>
+</head>
+<body class="min-h-screen text-white p-4">
+<div class="max-w-2xl mx-auto">
+  <h1 class="text-2xl font-bold text-center mb-1 text-blue-300">☸️ Kubernetes フラッシュカード</h1>
+  <p class="text-center text-slate-400 text-sm mb-4">リソース Kind・Spec を体系的に習得</p>
+
+  <!-- Filter + Stats -->
+  <div class="bg-slate-800 rounded-lg p-3 mb-3">
+    <div class="flex gap-2 mb-2 flex-wrap">
+      <button onclick="setCategory('all')" id="cat-all" class="cat-btn active text-xs px-3 py-1 rounded-full bg-blue-700 text-white">全て</button>
+      <button onclick="setCategory('Workloads')" id="cat-Workloads" class="cat-btn text-xs px-3 py-1 rounded-full bg-slate-600 text-slate-300 hover:bg-slate-500">⚙️ Workloads</button>
+      <button onclick="setCategory('Networking')" id="cat-Networking" class="cat-btn text-xs px-3 py-1 rounded-full bg-slate-600 text-slate-300 hover:bg-slate-500">🌐 Networking</button>
+      <button onclick="setCategory('Config')" id="cat-Config" class="cat-btn text-xs px-3 py-1 rounded-full bg-slate-600 text-slate-300 hover:bg-slate-500">📋 Config</button>
+      <button onclick="setCategory('Storage')" id="cat-Storage" class="cat-btn text-xs px-3 py-1 rounded-full bg-slate-600 text-slate-300 hover:bg-slate-500">💾 Storage</button>
+      <button onclick="setCategory('RBAC')" id="cat-RBAC" class="cat-btn text-xs px-3 py-1 rounded-full bg-slate-600 text-slate-300 hover:bg-slate-500">🔐 RBAC</button>
+    </div>
+    <div class="flex gap-3 flex-wrap text-xs">
+      <label class="flex items-center gap-1 text-slate-300 cursor-pointer">
+        <input type="checkbox" id="reviewOnly" onchange="toggleReviewMode()" class="accent-yellow-400"> 要復習のみ
+      </label>
+      <button onclick="shuffleCards()" class="bg-slate-600 hover:bg-slate-500 px-3 py-1 rounded text-slate-300">🔀 シャッフル</button>
+      <span class="text-slate-400 ml-auto">習得: <span id="masteredCount" class="text-green-400 font-bold">0</span>/<span id="totalCount" class="text-slate-300 font-bold">0</span></span>
+    </div>
+  </div>
+
+  <!-- Progress bar -->
+  <div class="bg-slate-700 rounded-full h-2 mb-4">
+    <div id="progressBar" class="bg-green-500 h-2 rounded-full transition-all" style="width:0%"></div>
+  </div>
+
+  <!-- Card counter -->
+  <div class="flex justify-between items-center mb-3 text-sm text-slate-400">
+    <button onclick="prevCard()" class="bg-slate-700 hover:bg-slate-600 px-4 py-1 rounded-lg" aria-label="前のカード">◀ 前</button>
+    <span id="cardCounter">1 / 1</span>
+    <button onclick="nextCard()" class="bg-slate-700 hover:bg-slate-600 px-4 py-1 rounded-lg" aria-label="次のカード">次 ▶</button>
+  </div>
+
+  <!-- Flashcard -->
+  <div class="flex justify-center mb-4">
+    <div class="card-scene" onclick="flipCard()" role="button" aria-label="カードをクリックして裏返す" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' ')flipCard()">
+      <div class="card-wrap" id="cardWrap">
+        <!-- Front -->
+        <div class="card-face card-front bg-gradient-to-br from-slate-800 to-slate-700 border border-slate-600 p-6">
+          <div class="flex justify-between items-start mb-3">
+            <span id="frontCategory" class="text-xs bg-blue-900 text-blue-300 px-2 py-1 rounded-full"></span>
+            <span id="frontEmoji" class="text-3xl" aria-hidden="true"></span>
+          </div>
+          <div class="flex-1 flex items-center justify-center flex-col text-center">
+            <div id="frontKind" class="text-4xl font-bold font-mono text-white mb-3"></div>
+            <div id="frontSubtitle" class="text-slate-400 text-sm"></div>
+          </div>
+          <div class="text-center text-slate-500 text-xs mt-2">クリックで解説を見る</div>
+        </div>
+        <!-- Back -->
+        <div class="card-face card-back bg-gradient-to-br from-slate-900 to-slate-800 border border-blue-800 p-4 overflow-y-auto">
+          <div class="flex justify-between items-center mb-2">
+            <span id="backKind" class="text-lg font-bold font-mono text-blue-300"></span>
+            <span id="backCategory" class="text-xs text-slate-500"></span>
+          </div>
+          <div id="backPurpose" class="text-sm text-slate-300 mb-3"></div>
+          <div class="text-xs text-slate-500 mb-1 font-semibold">主要 YAML フィールド:</div>
+          <pre id="backYaml" class="text-xs text-green-300 bg-slate-900 rounded p-2 mb-3 leading-relaxed"></pre>
+          <div id="backCommands" class="text-xs text-yellow-300"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Action buttons -->
+  <div class="flex gap-3 justify-center mb-6">
+    <button onclick="markCard('known')" id="knownBtn"
+      class="flex-1 max-w-48 bg-green-700 hover:bg-green-600 text-white font-bold py-2 px-4 rounded-lg text-sm transition-colors"
+      aria-label="知ってる">
+      ✅ 知ってる
+    </button>
+    <button onclick="markCard('review')" id="reviewBtn"
+      class="flex-1 max-w-48 bg-yellow-700 hover:bg-yellow-600 text-white font-bold py-2 px-4 rounded-lg text-sm transition-colors"
+      aria-label="要復習">
+      🔁 要復習
+    </button>
+  </div>
+
+  <!-- Legend -->
+  <div class="bg-slate-800 rounded-lg p-3 text-xs text-slate-400 flex gap-4 flex-wrap">
+    <span>✅ 知ってる = 習得済みとしてマーク</span>
+    <span>🔁 要復習 = 復習キューに追加</span>
+    <span>「要復習のみ」チェックで絞り込み可</span>
+  </div>
+</div>
+
+<script>
+const K8S_RESOURCES = [
+  // Workloads
+  {
+    kind: 'Pod', emoji: '🫛', category: 'Workloads',
+    purpose: 'Kubernetesの最小デプロイ単位。1つ以上のコンテナをまとめて同一ノード上で実行する。',
+    yaml: `spec:
+  containers:
+  - name: app
+    image: nginx:latest
+    ports:
+    - containerPort: 80
+    resources:
+      requests:
+        memory: "64Mi"
+        cpu: "250m"
+      limits:
+        memory: "128Mi"
+        cpu: "500m"`,
+    commands: '📌 kubectl run nginx --image=nginx\n📌 kubectl get pods -n <ns>\n📌 kubectl describe pod <name>\n📌 kubectl exec -it <pod> -- /bin/sh'
+  },
+  {
+    kind: 'Deployment', emoji: '🚀', category: 'Workloads',
+    purpose: 'Podのレプリカを宣言的に管理し、ローリングアップデートとロールバックを提供するワークロードリソース。',
+    yaml: `spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: myapp
+  template:
+    metadata:
+      labels:
+        app: myapp
+    spec:
+      containers:
+      - name: app
+        image: myapp:v2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 1`,
+    commands: '📌 kubectl create deployment app --image=nginx\n📌 kubectl scale deployment app --replicas=5\n📌 kubectl rollout undo deployment/app\n📌 kubectl rollout status deployment/app'
+  },
+  {
+    kind: 'StatefulSet', emoji: '🗄️', category: 'Workloads',
+    purpose: 'ステートフルアプリ（DB等）向け。各Podに固有のIDと安定したストレージを提供する。',
+    yaml: `spec:
+  replicas: 3
+  serviceName: "mysql"
+  selector:
+    matchLabels:
+      app: mysql
+  template:
+    spec:
+      containers:
+      - name: mysql
+        image: mysql:8
+  volumeClaimTemplates:
+  - metadata:
+      name: data
+    spec:
+      accessModes: ["ReadWriteOnce"]
+      resources:
+        requests:
+          storage: 10Gi`,
+    commands: '📌 kubectl get statefulsets\n📌 kubectl scale sts <name> --replicas=5\n📌 kubectl delete pod <name>-0  # 再生成される'
+  },
+  {
+    kind: 'DaemonSet', emoji: '👿', category: 'Workloads',
+    purpose: '全ノード（または指定ノード）に1Podずつ配置するリソース。ログ収集・監視エージェントに使用。',
+    yaml: `spec:
+  selector:
+    matchLabels:
+      app: fluentd
+  template:
+    spec:
+      containers:
+      - name: fluentd
+        image: fluentd:v1
+        volumeMounts:
+        - name: varlog
+          mountPath: /var/log
+      volumes:
+      - name: varlog
+        hostPath:
+          path: /var/log`,
+    commands: '📌 kubectl get daemonsets\n📌 kubectl rollout restart daemonset/<name>'
+  },
+  {
+    kind: 'Job', emoji: '⏱️', category: 'Workloads',
+    purpose: 'バッチ処理など一度だけ実行するタスクを管理。正常終了まで再試行する。',
+    yaml: `spec:
+  completions: 1
+  parallelism: 1
+  backoffLimit: 4
+  template:
+    spec:
+      containers:
+      - name: batch
+        image: busybox
+        command: ["sh", "-c", "echo hello"]
+      restartPolicy: Never`,
+    commands: '📌 kubectl create job myjob --image=busybox -- echo hello\n📌 kubectl get jobs\n📌 kubectl logs job/<name>'
+  },
+  {
+    kind: 'CronJob', emoji: '📅', category: 'Workloads',
+    purpose: 'Cron式スケジュールでJobを定期実行するリソース。',
+    yaml: `spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+          - name: job
+            image: busybox
+            command: ["echo", "tick"]
+          restartPolicy: OnFailure`,
+    commands: '📌 kubectl get cronjobs\n📌 kubectl create job --from=cronjob/<name> manual-run'
+  },
+  {
+    kind: 'ReplicaSet', emoji: '♾️', category: 'Workloads',
+    purpose: '指定した数のPodレプリカを常時維持する。通常はDeploymentが管理するため直接作成は少ない。',
+    yaml: `spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      tier: frontend
+  template:
+    metadata:
+      labels:
+        tier: frontend
+    spec:
+      containers:
+      - name: php-redis
+        image: gcr.io/google_samples/gb-frontend:v3`,
+    commands: '📌 kubectl get rs\n📌 kubectl scale rs <name> --replicas=5'
+  },
+  // Networking
+  {
+    kind: 'Service', emoji: '🔌', category: 'Networking',
+    purpose: 'Podへの安定したネットワークアクセスを提供するリソース。ClusterIP/NodePort/LoadBalancerの3種別あり。',
+    yaml: `spec:
+  selector:
+    app: myapp
+  ports:
+  - protocol: TCP
+    port: 80
+    targetPort: 8080
+  type: ClusterIP
+  # type: NodePort → nodePort: 30080
+  # type: LoadBalancer → 外部LBを割当`,
+    commands: '📌 kubectl expose deployment app --port=80\n📌 kubectl get svc\n📌 kubectl describe svc <name>\n📌 kubectl port-forward svc/<name> 8080:80'
+  },
+  {
+    kind: 'Ingress', emoji: '🌐', category: 'Networking',
+    purpose: 'HTTP(S)ルーティングルールを定義し外部トラフィックをServiceへ転送する。IngressControllerが必要。',
+    yaml: `spec:
+  ingressClassName: nginx
+  rules:
+  - host: app.example.com
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: app-svc
+            port:
+              number: 80
+  tls:
+  - hosts:
+    - app.example.com
+    secretName: app-tls`,
+    commands: '📌 kubectl get ingress\n📌 kubectl describe ingress <name>'
+  },
+  {
+    kind: 'NetworkPolicy', emoji: '🛡️', category: 'Networking',
+    purpose: 'PodレベルのL3/L4ファイアウォールルールを定義。デフォルトは全許可、設定時は明示的許可のみ通信可。',
+    yaml: `spec:
+  podSelector:
+    matchLabels:
+      role: db
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          role: frontend
+    ports:
+    - protocol: TCP
+      port: 5432`,
+    commands: '📌 kubectl get networkpolicies\n📌 kubectl describe netpol <name>'
+  },
+  {
+    kind: 'EndpointSlice', emoji: '📡', category: 'Networking',
+    purpose: 'Serviceに対応するエンドポイント（Pod IPとポート）の集合を格納する。大規模クラスタで効率的。',
+    yaml: `addressType: IPv4
+endpoints:
+- addresses:
+  - "10.1.2.3"
+  conditions:
+    ready: true
+  targetRef:
+    kind: Pod
+    name: pod-name
+ports:
+- name: http
+  port: 80
+  protocol: TCP`,
+    commands: '📌 kubectl get endpointslices\n📌 kubectl describe endpointslice <name>'
+  },
+  // Config
+  {
+    kind: 'ConfigMap', emoji: '📋', category: 'Config',
+    purpose: '設定データをキーバリュー形式またはファイル内容として格納。コンテナから環境変数やボリュームとして参照。',
+    yaml: `data:
+  APP_ENV: "production"
+  LOG_LEVEL: "info"
+  config.yaml: |
+    server:
+      port: 8080
+      timeout: 30s
+# Pod参照:
+# envFrom:
+# - configMapRef:
+#     name: my-config`,
+    commands: '📌 kubectl create configmap app-config --from-literal=KEY=VAL\n📌 kubectl create configmap app-config --from-file=config.yaml\n📌 kubectl get cm\n📌 kubectl describe cm <name>'
+  },
+  {
+    kind: 'Secret', emoji: '🔐', category: 'Config',
+    purpose: 'パスワード・トークン・証明書などの機密データをBase64エンコードで格納。etcd暗号化推奨。',
+    yaml: `type: Opaque
+data:
+  username: YWRtaW4=  # base64
+  password: cGFzc3dvcmQ=
+# or stringData: (平文→自動encode)
+# stringData:
+#   username: admin
+#   password: mysecret
+# type: kubernetes.io/tls
+# type: kubernetes.io/dockerconfigjson`,
+    commands: '📌 kubectl create secret generic db-secret --from-literal=password=pass\n📌 kubectl create secret tls tls-secret --cert=cert.pem --key=key.pem\n📌 kubectl get secrets'
+  },
+  {
+    kind: 'ResourceQuota', emoji: '📊', category: 'Config',
+    purpose: 'NamespaceごとのCPU・メモリ・オブジェクト数を制限する。マルチテナント環境でリソース公平分配に使用。',
+    yaml: `spec:
+  hard:
+    requests.cpu: "4"
+    requests.memory: 8Gi
+    limits.cpu: "8"
+    limits.memory: 16Gi
+    pods: "20"
+    services: "10"
+    configmaps: "20"
+    persistentvolumeclaims: "5"`,
+    commands: '📌 kubectl get resourcequota -n <ns>\n📌 kubectl describe resourcequota <name> -n <ns>'
+  },
+  {
+    kind: 'LimitRange', emoji: '📏', category: 'Config',
+    purpose: 'Namespace内のコンテナ・Pod・PVCのリソースデフォルト値と上下限を設定する。',
+    yaml: `spec:
+  limits:
+  - type: Container
+    default:
+      cpu: "500m"
+      memory: 512Mi
+    defaultRequest:
+      cpu: "100m"
+      memory: 128Mi
+    max:
+      cpu: "2"
+      memory: 2Gi
+    min:
+      cpu: "50m"
+      memory: 64Mi`,
+    commands: '📌 kubectl get limitrange -n <ns>\n📌 kubectl describe limitrange <name>'
+  },
+  {
+    kind: 'HorizontalPodAutoscaler', emoji: '📈', category: 'Config',
+    purpose: 'CPU使用率等のメトリクスに基づきDeployment/ReplicaSetのPod数を自動スケールする。',
+    yaml: `spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: myapp
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 70`,
+    commands: '📌 kubectl autoscale deployment app --cpu-percent=70 --min=2 --max=10\n📌 kubectl get hpa\n📌 kubectl describe hpa <name>'
+  },
+  // Storage
+  {
+    kind: 'PersistentVolume', emoji: '💽', category: 'Storage',
+    purpose: 'クラスタ管理者がプロビジョニングするストレージリソース。NFSやクラウドディスク等を抽象化。',
+    yaml: `spec:
+  capacity:
+    storage: 100Gi
+  accessModes:
+  - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: fast-ssd
+  hostPath:
+    path: /data/pv
+  # or:
+  # nfs:
+  #   server: nfs-server.example.com
+  #   path: /shared`,
+    commands: '📌 kubectl get pv\n📌 kubectl describe pv <name>'
+  },
+  {
+    kind: 'PersistentVolumeClaim', emoji: '📦', category: 'Storage',
+    purpose: 'PodがPVに対してストレージを要求するリソース。StorageClassによる動的プロビジョニングも可能。',
+    yaml: `spec:
+  accessModes:
+  - ReadWriteOnce
+  storageClassName: fast-ssd
+  resources:
+    requests:
+      storage: 20Gi
+# Pod参照:
+# volumes:
+# - name: data
+#   persistentVolumeClaim:
+#     claimName: my-pvc`,
+    commands: '📌 kubectl get pvc\n📌 kubectl describe pvc <name>\n📌 kubectl delete pvc <name>  # 注意: データ削除'
+  },
+  {
+    kind: 'StorageClass', emoji: '🏭', category: 'Storage',
+    purpose: 'PVC要求時に動的にPVを作成するプロビジョナーとパラメータを定義する。',
+    yaml: `provisioner: ebs.csi.aws.com
+parameters:
+  type: gp3
+  iops: "3000"
+  throughput: "125"
+reclaimPolicy: Delete
+allowVolumeExpansion: true
+volumeBindingMode: WaitForFirstConsumer`,
+    commands: '📌 kubectl get storageclass\n📌 kubectl get sc  # shorthand'
+  },
+  // RBAC
+  {
+    kind: 'ServiceAccount', emoji: '🤖', category: 'RBAC',
+    purpose: 'PodがKubernetes APIサーバーへアクセスする際に使用するIDリソース。RoleBindingで権限を付与。',
+    yaml: `# ServiceAccount作成
+metadata:
+  name: app-sa
+  namespace: default
+# Pod spec:
+# serviceAccountName: app-sa
+# automountServiceAccountToken: false`,
+    commands: '📌 kubectl create sa app-sa\n📌 kubectl get sa\n📌 kubectl describe sa <name>'
+  },
+  {
+    kind: 'Role', emoji: '📝', category: 'RBAC',
+    purpose: 'Namespace内でのAPIリソース操作権限を定義するルールセット。ClusterRoleはクラスタ全体に適用。',
+    yaml: `rules:
+- apiGroups: [""]
+  resources: ["pods", "pods/log"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["apps"]
+  resources: ["deployments"]
+  verbs: ["get", "list", "create", "update", "patch"]
+- apiGroups: [""]
+  resources: ["secrets"]
+  verbs: ["get"]`,
+    commands: '📌 kubectl create role pod-reader --verb=get,list --resource=pods\n📌 kubectl get roles\n📌 kubectl auth can-i list pods --as system:serviceaccount:ns:sa'
+  },
+  {
+    kind: 'RoleBinding', emoji: '🔗', category: 'RBAC',
+    purpose: 'RoleをUser/Group/ServiceAccountに結び付けるリソース。ClusterRoleBindingはクラスタ全体に適用。',
+    yaml: `roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role  # or ClusterRole
+  name: pod-reader
+subjects:
+- kind: ServiceAccount
+  name: app-sa
+  namespace: default
+- kind: User
+  name: alice
+  apiGroup: rbac.authorization.k8s.io`,
+    commands: '📌 kubectl create rolebinding rb --role=pod-reader --serviceaccount=default:app-sa\n📌 kubectl get rolebindings\n📌 kubectl describe rolebinding <name>'
+  },
+  {
+    kind: 'ClusterRole', emoji: '👑', category: 'RBAC',
+    purpose: 'クラスタ全体またはNamespace横断のAPI権限を定義するルールセット。ノード・PV等クラスタスコープリソースに必要。',
+    yaml: `rules:
+- apiGroups: [""]
+  resources: ["nodes", "namespaces"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["storage.k8s.io"]
+  resources: ["storageclasses"]
+  verbs: ["get", "list"]
+- nonResourceURLs: ["/healthz"]
+  verbs: ["get"]`,
+    commands: '📌 kubectl get clusterroles\n📌 kubectl describe clusterrole cluster-admin'
+  },
+  {
+    kind: 'Namespace', emoji: '🏠', category: 'Config',
+    purpose: 'クラスタを仮想的に分割する論理区画。チーム・環境・プロジェクト別にリソースを分離するために使用。',
+    yaml: `metadata:
+  name: production
+  labels:
+    environment: production
+    team: backend
+# デフォルトNS: default
+# システムNS: kube-system, kube-public
+# kube-node-lease`,
+    commands: '📌 kubectl create namespace production\n📌 kubectl get ns\n📌 kubectl config set-context --current --namespace=production\n📌 kubectl get all -n <ns>'
+  },
+  {
+    kind: 'PodDisruptionBudget', emoji: '⚖️', category: 'Workloads',
+    purpose: 'ノードメンテナンス等の自発的中断時に、常時稼働を保つPodの最小数/最大中断数を定義する。',
+    yaml: `spec:
+  minAvailable: 2
+  # or maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: myapp`,
+    commands: '📌 kubectl get pdb\n📌 kubectl describe pdb <name>'
+  },
+  {
+    kind: 'CustomResourceDefinition', emoji: '🧩', category: 'Config',
+    purpose: 'Kubernetes APIをカスタムリソースで拡張するための定義。OperatorパターンのCRD基盤。',
+    yaml: `spec:
+  group: stable.example.com
+  scope: Namespaced
+  names:
+    plural: crontabs
+    singular: crontab
+    kind: CronTab
+    shortNames:
+    - ct
+  versions:
+  - name: v1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object`,
+    commands: '📌 kubectl get crd\n📌 kubectl describe crd <name>\n📌 kubectl get <customresource>'
+  },
+];
+
+let cards = [...K8S_RESOURCES];
+let filtered = [...cards];
+let currentIdx = 0;
+let flipped = false;
+let currentCategory = 'all';
+let reviewOnly = false;
+let cardStates = JSON.parse(localStorage.getItem('k8sCardStates') || '{}');
+
+function saveStates() {
+  localStorage.setItem('k8sCardStates', JSON.stringify(cardStates));
+}
+
+function setCategory(cat) {
+  currentCategory = cat;
+  document.querySelectorAll('.cat-btn').forEach(b => {
+    b.className = b.className.replace('bg-blue-700 text-white', 'bg-slate-600 text-slate-300');
+  });
+  const active = document.getElementById(`cat-${cat}`);
+  active.className = active.className.replace('bg-slate-600 text-slate-300', 'bg-blue-700 text-white');
+  applyFilter();
+}
+
+function toggleReviewMode() {
+  reviewOnly = document.getElementById('reviewOnly').checked;
+  applyFilter();
+}
+
+function applyFilter() {
+  let pool = cards;
+  if (currentCategory !== 'all') pool = pool.filter(c => c.category === currentCategory);
+  if (reviewOnly) pool = pool.filter(c => cardStates[c.kind] === 'review');
+  if (pool.length === 0) pool = cards; // fallback
+  filtered = pool;
+  currentIdx = 0;
+  flipped = false;
+  document.getElementById('cardWrap').classList.remove('flipped');
+  renderCard();
+  updateProgress();
+}
+
+function shuffleCards() {
+  for (let i = filtered.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [filtered[i], filtered[j]] = [filtered[j], filtered[i]];
+  }
+  currentIdx = 0;
+  flipped = false;
+  document.getElementById('cardWrap').classList.remove('flipped');
+  renderCard();
+}
+
+function renderCard() {
+  const card = filtered[currentIdx];
+  if (!card) return;
+  document.getElementById('frontKind').textContent = card.kind;
+  document.getElementById('frontEmoji').textContent = card.emoji;
+  document.getElementById('frontCategory').textContent = card.category;
+  document.getElementById('frontSubtitle').textContent = card.purpose.substring(0, 60) + '...';
+
+  document.getElementById('backKind').textContent = `${card.emoji} ${card.kind}`;
+  document.getElementById('backCategory').textContent = card.category;
+  document.getElementById('backPurpose').textContent = card.purpose;
+  document.getElementById('backYaml').textContent = card.yaml;
+  document.getElementById('backCommands').textContent = card.commands;
+
+  document.getElementById('cardCounter').textContent = `${currentIdx + 1} / ${filtered.length}`;
+
+  // State indicator
+  const state = cardStates[card.kind];
+  const knownBtn = document.getElementById('knownBtn');
+  const reviewBtn = document.getElementById('reviewBtn');
+  knownBtn.className = knownBtn.className.replace(/(bg-green-[59]00|bg-slate-600)/g, 'bg-green-700');
+  reviewBtn.className = reviewBtn.className.replace(/(bg-yellow-[57]00|bg-slate-600)/g, 'bg-yellow-700');
+  if (state === 'known') knownBtn.className = knownBtn.className.replace('bg-green-700', 'bg-green-500');
+  if (state === 'review') reviewBtn.className = reviewBtn.className.replace('bg-yellow-700', 'bg-yellow-500');
+}
+
+function flipCard() {
+  flipped = !flipped;
+  document.getElementById('cardWrap').classList.toggle('flipped', flipped);
+}
+
+function prevCard() {
+  currentIdx = (currentIdx - 1 + filtered.length) % filtered.length;
+  flipped = false;
+  document.getElementById('cardWrap').classList.remove('flipped');
+  renderCard();
+}
+
+function nextCard() {
+  currentIdx = (currentIdx + 1) % filtered.length;
+  flipped = false;
+  document.getElementById('cardWrap').classList.remove('flipped');
+  renderCard();
+}
+
+function markCard(state) {
+  const card = filtered[currentIdx];
+  if (!card) return;
+  if (cardStates[card.kind] === state) {
+    delete cardStates[card.kind]; // toggle off
+  } else {
+    cardStates[card.kind] = state;
+  }
+  saveStates();
+  renderCard();
+  updateProgress();
+  // Auto-advance
+  setTimeout(() => nextCard(), 300);
+}
+
+function updateProgress() {
+  const mastered = Object.values(cardStates).filter(v => v === 'known').length;
+  const total = cards.length;
+  document.getElementById('masteredCount').textContent = mastered;
+  document.getElementById('totalCount').textContent = total;
+  document.getElementById('progressBar').style.width = `${(mastered / total) * 100}%`;
+}
+
+// Keyboard navigation
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight') nextCard();
+  if (e.key === 'ArrowLeft') prevCard();
+  if (e.key === 'ArrowUp' || e.key === ' ') { e.preventDefault(); flipCard(); }
+  if (e.key === 'k' || e.key === 'K') markCard('known');
+  if (e.key === 'r' || e.key === 'R') markCard('review');
+});
+
+// Init
+applyFilter();
+updateProgress();
+</script>
+</body>
+</html>
